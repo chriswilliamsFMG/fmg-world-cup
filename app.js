@@ -2,7 +2,17 @@
 // WORLD CUP PICK'EM — app.js
 // ============================================================
 
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Guard against this script being included/executed more than once
+// (e.g. duplicate <script> tags), which would otherwise throw
+// "Identifier has already been declared" on consts below.
+if (window.__wcPickemAppLoaded) {
+  console.warn('app.js already loaded — skipping duplicate execution.');
+  throw new Error('__wc_pickem_duplicate_load__');
+}
+window.__wcPickemAppLoaded = true;
+
+// Use a name that can't collide with the global `window.supabase` SDK namespace.
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let currentUser = null;
 let currentProfile = null;
@@ -32,11 +42,11 @@ document.querySelectorAll('.tab').forEach(tab => {
 // AUTH
 // ------------------------------------------------------------
 async function initAuth() {
-  const { data } = await supabase.auth.getSession();
+  const { data } = await sb.auth.getSession();
   currentUser = data.session?.user || null;
   await onAuthChange();
 
-  supabase.auth.onAuthStateChange(async (_event, session) => {
+  sb.auth.onAuthStateChange(async (_event, session) => {
     currentUser = session?.user || null;
     await onAuthChange();
   });
@@ -48,7 +58,7 @@ async function onAuthChange() {
   const myProfileCard = document.getElementById('myProfileCard');
 
   if (currentUser) {
-    const { data: profile } = await supabase
+    const { data: profile } = await sb
       .from('profiles')
       .select('*')
       .eq('id', currentUser.id)
@@ -102,7 +112,7 @@ function renderMyProfile(profile) {
 }
 
 document.getElementById('signOutBtn').addEventListener('click', async () => {
-  await supabase.auth.signOut();
+  await sb.auth.signOut();
 });
 
 // ------------------------------------------------------------
@@ -119,7 +129,7 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
   const displayName = document.getElementById('suDisplayName').value.trim();
   const teamName = document.getElementById('suTeamName').value.trim();
 
-  const { data, error } = await supabase.auth.signUp({ email, password });
+  const { data, error } = await sb.auth.signUp({ email, password });
   if (error) {
     msg.textContent = error.message;
     msg.className = 'form-msg error';
@@ -128,7 +138,7 @@ document.getElementById('signupForm').addEventListener('submit', async (e) => {
 
   // If email confirmation is required, there may be no session yet.
   if (data.session) {
-    const { error: profileError } = await supabase.from('profiles').insert({
+    const { error: profileError } = await sb.from('profiles').insert({
       id: data.user.id,
       display_name: displayName,
       team_name: teamName
@@ -158,7 +168,7 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   const email = document.getElementById('liEmail').value.trim();
   const password = document.getElementById('liPassword').value;
 
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await sb.auth.signInWithPassword({ email, password });
   if (error) {
     msg.textContent = error.message;
     msg.className = 'form-msg error';
@@ -168,10 +178,10 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   msg.className = 'form-msg success';
 
   // If the user signed up before email confirmation completed, create profile now if missing.
-  const { data: existing } = await supabase
+  const { data: existing } = await sb
     .from('profiles')
     .select('id')
-    .eq('id', (await supabase.auth.getUser()).data.user.id)
+    .eq('id', (await sb.auth.getUser()).data.user.id)
     .maybeSingle();
 
   if (!existing) {
@@ -184,24 +194,24 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 // SHARED DATA LOADERS
 // ------------------------------------------------------------
 async function loadTeams() {
-  const { data, error } = await supabase.from('teams').select('*').order('tier').order('name');
+  const { data, error } = await sb.from('teams').select('*').order('tier').order('name');
   if (!error) allTeams = data;
 }
 
 async function loadProfiles() {
-  const { data, error } = await supabase.from('profiles')
+  const { data, error } = await sb.from('profiles')
     .select('*')
     .order('draft_position', { nullsFirst: false });
   if (!error) allProfiles = data;
 }
 
 async function loadPicks() {
-  const { data, error } = await supabase.from('picks').select('*').order('pick_number');
+  const { data, error } = await sb.from('picks').select('*').order('pick_number');
   if (!error) allPicks = data;
 }
 
 async function loadDraftState() {
-  const { data, error } = await supabase.from('draft_state').select('*').eq('id', 1).maybeSingle();
+  const { data, error } = await sb.from('draft_state').select('*').eq('id', 1).maybeSingle();
   if (!error) draftState = data;
 }
 
@@ -279,7 +289,7 @@ function renderTeamPool(tier) {
 }
 
 async function makePick(teamId) {
-  const { error } = await supabase.rpc('make_pick', { team_id_input: teamId });
+  const { error } = await sb.rpc('make_pick', { team_id_input: teamId });
   if (error) {
     alert(`Pick failed: ${error.message}`);
     return;
@@ -348,7 +358,7 @@ function renderDraftOrder() {
 // STANDINGS TAB
 // ------------------------------------------------------------
 async function refreshStandings() {
-  const { data: leaderboard, error } = await supabase
+  const { data: leaderboard, error } = await sb
     .from('leaderboard')
     .select('*')
     .order('total_points', { ascending: false });
@@ -371,14 +381,14 @@ async function refreshStandings() {
 
   // Recent finished matches with points
   await loadTeams();
-  const { data: matches } = await supabase
+  const { data: matches } = await sb
     .from('matches')
     .select('*')
     .eq('status', 'finished')
     .order('match_date', { ascending: false })
     .limit(15);
 
-  const { data: scoringEvents } = await supabase.from('scoring_events').select('*');
+  const { data: scoringEvents } = await sb.from('scoring_events').select('*');
 
   const resultsBody = document.querySelector('#resultsTable tbody');
   resultsBody.innerHTML = '';
@@ -451,7 +461,7 @@ async function refreshAdmin() {
 
 document.getElementById('assignPositionsBtn').addEventListener('click', async () => {
   const msg = document.getElementById('adminMsg');
-  const { error } = await supabase.rpc('assign_draft_positions');
+  const { error } = await sb.rpc('assign_draft_positions');
   msg.textContent = error ? error.message : 'Draft positions assigned.';
   msg.className = error ? 'form-msg error' : 'form-msg success';
   await refreshAdmin();
@@ -459,7 +469,7 @@ document.getElementById('assignPositionsBtn').addEventListener('click', async ()
 
 document.getElementById('startDraftBtn').addEventListener('click', async () => {
   const msg = document.getElementById('adminMsg');
-  const { error } = await supabase.from('draft_state').update({ status: 'in_progress' }).eq('id', 1);
+  const { error } = await sb.from('draft_state').update({ status: 'in_progress' }).eq('id', 1);
   msg.textContent = error ? error.message : 'Draft started.';
   msg.className = error ? 'form-msg error' : 'form-msg success';
   await refreshAdmin();
@@ -469,7 +479,7 @@ document.getElementById('pauseDraftBtn').addEventListener('click', async () => {
   const msg = document.getElementById('adminMsg');
   await loadDraftState();
   const newStatus = draftState.status === 'paused' ? 'in_progress' : 'paused';
-  const { error } = await supabase.from('draft_state').update({ status: newStatus }).eq('id', 1);
+  const { error } = await sb.from('draft_state').update({ status: newStatus }).eq('id', 1);
   msg.textContent = error ? error.message : `Draft is now ${newStatus}.`;
   msg.className = error ? 'form-msg error' : 'form-msg success';
   await refreshAdmin();
@@ -480,25 +490,25 @@ document.getElementById('pauseDraftBtn').addEventListener('click', async () => {
 // Keep the draft board and standings live without manual refresh.
 // ------------------------------------------------------------
 function setupRealtime() {
-  supabase.channel('public:picks')
+  sb.channel('public:picks')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'picks' }, () => {
       if (document.getElementById('panel-draft').classList.contains('active')) refreshDraft();
     })
     .subscribe();
 
-  supabase.channel('public:draft_state')
+  sb.channel('public:draft_state')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'draft_state' }, () => {
       if (document.getElementById('panel-draft').classList.contains('active')) refreshDraft();
     })
     .subscribe();
 
-  supabase.channel('public:matches')
+  sb.channel('public:matches')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, () => {
       if (document.getElementById('panel-standings').classList.contains('active')) refreshStandings();
     })
     .subscribe();
 
-  supabase.channel('public:scoring_events')
+  sb.channel('public:scoring_events')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'scoring_events' }, () => {
       if (document.getElementById('panel-standings').classList.contains('active')) refreshStandings();
     })
